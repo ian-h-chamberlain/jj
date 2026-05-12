@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::io::BufRead as _;
 use std::path::Path;
 
@@ -307,15 +308,8 @@ pub fn aliases() -> Vec<CompletionCandidate> {
     })
 }
 
-/// Get a list of all top-level commands
-pub fn commands(current: &[&str]) -> Vec<CompletionCandidate> {
-    let app = crate::commands::default_app();
-    app.get_subcommands()
-        .map(|subcommand| {
-            CompletionCandidate::new(subcommand.get_name())
-                .help(subcommand.get_about().map(|doc| doc.to_owned().into()))
-        })
-        .collect()
+pub fn subcommands(_args: impl Iterator<Item = OsString>) {
+    // TODO: refactor from commands::help::SubcommandHelper to here?
 }
 
 fn revisions(match_prefix: &str, revset_filter: Option<&str>) -> Vec<CompletionCandidate> {

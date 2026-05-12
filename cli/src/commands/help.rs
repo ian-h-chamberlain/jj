@@ -16,8 +16,12 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use clap::Parser;
+use clap::ValueHint;
 use clap::builder::PossibleValue;
+use clap::builder::StringValueParser;
 use clap::builder::StyledStr;
+use clap::builder::TypedValueParser;
+use clap::builder::ValueParser;
 use clap::error::ContextKind;
 use clap_complete::ArgValueCandidates;
 use clap_complete::CompletionCandidate;
@@ -36,7 +40,7 @@ use crate::ui::Ui;
 #[derive(clap::Parser, Clone, Debug)]
 pub(crate) struct HelpArgs {
     /// Print help for the subcommand(s)
-    #[arg(add = ArgValueCandidates::new(SubcommandHelper))]
+    #[arg(value_parser = CommandParser(StringValueParser::new()))]
     pub(crate) command: Vec<String>,
 
     /// Show help for keywords instead of commands
@@ -50,6 +54,65 @@ pub(crate) struct HelpArgs {
             .collect_vec()
     )]
     pub(crate) keyword: Option<String>,
+}
+
+#[derive(Clone)]
+struct CommandParser(StringValueParser);
+
+impl TypedValueParser for CommandParser {
+    type Value = String;
+
+    fn parse_ref(
+        &self,
+        cmd: &clap::Command,
+        arg: Option<&clap::Arg>,
+        value: &std::ffi::OsStr,
+    ) -> Result<Self::Value, clap::Error> {
+        self.0.parse_ref(cmd, arg, value)
+    }
+
+    // TODO: ideally probably only wanna return Some(_) if completions were requested
+    fn possible_values(&self) -> Option<Box<dyn Iterator<Item = PossibleValue> + '_>> {
+        let trailing_args = std::env::args_os().skip_while(|a| a != "--").skip(1);
+        let parsed = Command::try_parse_from(trailing_args).ok();
+        let cmd_path: Vec<&str> = parsed
+            .as_ref()
+            .and_then(|cmd| {
+                let Command::Help(help) = cmd else {
+                    return None;
+                };
+                Some(help.command.iter().map(|p| p.as_str()).collect())
+            })
+            .unwrap_or_default();
+
+        eprintln!("{cmd_path:?}, {parsed:?}, {:?}", std::env::args());
+
+        // If anything failed to parse (e.g. if static completions were requested,
+        // or no args after `help` are found), just complete top-level subcommands.
+        let command = crate::commands::default_app();
+        let mut command = &command;
+        for p in cmd_path {
+            if let Some(cmd) = command.find_subcommand(p) {
+                command = cmd;
+            } else {
+                break;
+            }
+        }
+        let values: Vec<_> = command
+            .get_subcommands()
+            .map(|subcommand| {
+                if let Some(about) = subcommand.get_about() {
+                    PossibleValue::new(subcommand.get_name().to_owned()).help(about.clone())
+                } else {
+                    PossibleValue::new(subcommand.get_name().to_owned())
+                }
+            })
+            .collect();
+
+        eprintln!("{values:?}");
+
+        Some(Box::new(values.into_iter()))
+    }
 }
 
 struct SubcommandHelper;
@@ -68,6 +131,10 @@ impl ValueCandidates for SubcommandHelper {
             })
             .unwrap_or_default();
 
+        eprintln!("{cmd_path:?}, {parsed:?}, {:?}", std::env::args());
+
+        // If anything failed to parse (e.g. if static completions were requested,
+        // or no args after `help` are found), just complete top-level subcommands.
         let mut command = &crate::commands::default_app();
         for p in cmd_path {
             if let Some(cmd) = command.find_subcommand(p) {
