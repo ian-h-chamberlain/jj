@@ -307,6 +307,17 @@ pub fn aliases() -> Vec<CompletionCandidate> {
     })
 }
 
+/// Get a list of all top-level commands
+pub fn commands(current: &[&str]) -> Vec<CompletionCandidate> {
+    let app = crate::commands::default_app();
+    app.get_subcommands()
+        .map(|subcommand| {
+            CompletionCandidate::new(subcommand.get_name())
+                .help(subcommand.get_about().map(|doc| doc.to_owned().into()))
+        })
+        .collect()
+}
+
 fn revisions(match_prefix: &str, revset_filter: Option<&str>) -> Vec<CompletionCandidate> {
     with_jj(|jj, settings| {
         // display order

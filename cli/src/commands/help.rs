@@ -15,9 +15,13 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 
+use clap::Parser;
 use clap::builder::PossibleValue;
 use clap::builder::StyledStr;
 use clap::error::ContextKind;
+use clap_complete::ArgValueCandidates;
+use clap_complete::CompletionCandidate;
+use clap_complete::engine::ValueCandidates;
 use crossterm::style::Stylize as _;
 use itertools::Itertools as _;
 use tracing::instrument;
@@ -25,12 +29,14 @@ use tracing::instrument;
 use crate::cli_util::CommandHelper;
 use crate::command_error::CommandError;
 use crate::command_error::cli_error;
+use crate::commands::Command;
 use crate::ui::Ui;
 
 /// Print this message or the help of the given subcommand(s)
-#[derive(clap::Args, Clone, Debug)]
+#[derive(clap::Parser, Clone, Debug)]
 pub(crate) struct HelpArgs {
     /// Print help for the subcommand(s)
+    #[arg(add = ArgValueCandidates::new(SubcommandHelper))]
     pub(crate) command: Vec<String>,
 
     /// Show help for keywords instead of commands
@@ -44,6 +50,41 @@ pub(crate) struct HelpArgs {
             .collect_vec()
     )]
     pub(crate) keyword: Option<String>,
+}
+
+struct SubcommandHelper;
+
+impl ValueCandidates for SubcommandHelper {
+    fn candidates(&self) -> Vec<CompletionCandidate> {
+        let trailing_args = std::env::args_os().skip_while(|a| a != "--").skip(1);
+        let parsed = Command::try_parse_from(trailing_args).ok();
+        let cmd_path: Vec<&str> = parsed
+            .as_ref()
+            .and_then(|cmd| {
+                let Command::Help(help) = cmd else {
+                    return None;
+                };
+                Some(help.command.iter().map(|p| p.as_str()).collect())
+            })
+            .unwrap_or_default();
+
+        let mut command = &crate::commands::default_app();
+        for p in cmd_path {
+            if let Some(cmd) = command.find_subcommand(p) {
+                command = cmd;
+            } else {
+                break;
+            }
+        }
+
+        command
+            .get_subcommands()
+            .map(|subcommand| {
+                CompletionCandidate::new(subcommand.get_name())
+                    .help(subcommand.get_about().map(|doc| doc.to_owned().into()))
+            })
+            .collect()
+    }
 }
 
 #[instrument(skip_all)]
